@@ -12,23 +12,22 @@ import socket
 import platform
 import geocoder
 import secrets
-import io,random
+import random
+import pdfplumber
 import plotly.express as px # to create visualisations at the admin session
 import plotly.graph_objects as go
 from geopy.geocoders import Nominatim
 # libraries used to parse the pdf files
-from pyresparser import ResumeParser
-from pdfminer3.layout import LAParams, LTTextBox
-from pdfminer3.pdfpage import PDFPage
-from pdfminer3.pdfinterp import PDFResourceManager
-from pdfminer3.pdfinterp import PDFPageInterpreter
-from pdfminer3.converter import TextConverter
+from resume_parser import ResumeParser
 from streamlit_tags import st_tags
 from PIL import Image
 # pre stored data for prediction purposes
-from Courses import ds_course,web_course,android_course,ios_course,uiux_course,resume_videos,interview_videos
+from Courses import ds_course,web_course,android_course,ios_course,uiux_course
 import nltk
-nltk.download('stopwords')
+try:
+    nltk.data.find('corpora/stopwords')
+except LookupError:
+    nltk.download('stopwords')
 
 
 ###### Preprocessing functions ######
@@ -45,21 +44,13 @@ def get_csv_download_link(df,filename,text):
 
 # Reads Pdf file and check_extractable
 def pdf_reader(file):
-    resource_manager = PDFResourceManager()
-    fake_file_handle = io.StringIO()
-    converter = TextConverter(resource_manager, fake_file_handle, laparams=LAParams())
-    page_interpreter = PDFPageInterpreter(resource_manager, converter)
-    with open(file, 'rb') as fh:
-        for page in PDFPage.get_pages(fh,
-                                      caching=True,
-                                      check_extractable=True):
-            page_interpreter.process_page(page)
-            print(page)
-        text = fake_file_handle.getvalue()
-
-    ## close open handles
-    converter.close()
-    fake_file_handle.close()
+    """Read PDF file and extract text using pdfplumber."""
+    text = ""
+    with pdfplumber.open(file) as pdf:
+        for page in pdf.pages:
+            page_text = page.extract_text()
+            if page_text:
+                text += page_text + "\n"
     return text
 
 
@@ -73,18 +64,21 @@ def show_pdf(file_path):
 
 # course recommendations which has data already loaded from Courses.py
 def course_recommender(course_list):
-    st.subheader("**Courses & Certificates Recommendations 👨‍🎓**")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+    st.markdown('<h3 class="gradient-text">🎓 Courses & Certificates Recommendations</h3>', unsafe_allow_html=True)
     c = 0
     rec_course = []
     ## slider to choose from range 1-10
     no_of_reco = st.slider('Choose Number of Course Recommendations:', 1, 10, 5)
     random.shuffle(course_list)
+    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
     for c_name, c_link in course_list:
         c += 1
-        st.markdown(f"({c}) [{c_name}]({c_link})")
+        st.markdown(f'<div style="padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.05);"><span style="color: #667eea; font-weight: 600;">{c}.</span> <a href="{c_link}" target="_blank" style="color: #c0c0ff; text-decoration: none; transition: color 0.2s;">{c_name}</a></div>', unsafe_allow_html=True)
         rec_course.append(c_name)
         if c == no_of_reco:
             break
+    st.markdown('</div>', unsafe_allow_html=True)
     return rec_course
 
 
@@ -92,8 +86,13 @@ def course_recommender(course_list):
 
 
 # sql connector
-connection = pymysql.connect(host='localhost',user='root',password='root@MySQL4admin',db='cv')
-cursor = connection.cursor()
+try:
+    connection = pymysql.connect(host='localhost',user='root',password='root@MySQL4admin',db='cv')
+    cursor = connection.cursor()
+except Exception as e:
+    connection = None
+    cursor = None
+    _db_error_msg = f"Database Connection Failed: {e}. Please ensure MySQL is running and credentials are correct."
 
 
 # inserting miscellaneous data, fetched results, prediction and recommendation into user_data table
@@ -122,7 +121,232 @@ def insertf_data(feed_name,feed_email,feed_score,comments,Timestamp):
 st.set_page_config(
    page_title="AI Resume Analyzer",
    page_icon='./Logo/recommend.png',
+   layout="wide",
 )
+
+
+###### Custom CSS for Modern UI ######
+st.markdown("""
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+    /* === Global === */
+    html, body, .stApp {
+        font-family: 'Inter', sans-serif !important;
+    }
+    .stApp {
+        background: linear-gradient(135deg, #0f0c29 0%, #1a1a2e 40%, #16213e 100%);
+    }
+    .block-container {
+        padding-top: 2rem !important;
+        max-width: 1100px;
+    }
+
+    /* === Sidebar === */
+    section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0a0a1a 0%, #1a1a3e 100%) !important;
+        border-right: 1px solid rgba(100, 120, 255, 0.15);
+    }
+    section[data-testid="stSidebar"] .stMarkdown h1 {
+        color: #e0e0ff !important;
+        font-size: 1.3rem !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.02em;
+    }
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] .stSelectbox label {
+        color: #a0a0cc !important;
+        font-weight: 500 !important;
+    }
+
+    /* === Headings === */
+    h1, h2, h3, h4, h5 {
+        color: #e8e8ff !important;
+    }
+    .stMarkdown h1 { font-weight: 800 !important; letter-spacing: -0.02em; }
+    .stMarkdown h2 { font-weight: 700 !important; }
+
+    /* === Cards / Glassmorphism containers === */
+    .glass-card {
+        background: rgba(255, 255, 255, 0.04);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 1.5rem 2rem;
+        margin: 1rem 0;
+        transition: all 0.3s ease;
+    }
+    .glass-card:hover {
+        border-color: rgba(100, 120, 255, 0.25);
+        box-shadow: 0 8px 32px rgba(80, 100, 255, 0.1);
+        transform: translateY(-2px);
+    }
+
+    /* === Info cards for resume tips === */
+    .tip-positive {
+        background: linear-gradient(135deg, rgba(30, 215, 96, 0.08), rgba(30, 215, 96, 0.02));
+        border-left: 4px solid #1ed760;
+        border-radius: 8px;
+        padding: 0.75rem 1.2rem;
+        margin: 0.5rem 0;
+        color: #b0ffcf;
+        font-weight: 500;
+        font-size: 0.92rem;
+    }
+    .tip-negative {
+        background: linear-gradient(135deg, rgba(255, 107, 107, 0.08), rgba(255, 107, 107, 0.02));
+        border-left: 4px solid #ff6b6b;
+        border-radius: 8px;
+        padding: 0.75rem 1.2rem;
+        margin: 0.5rem 0;
+        color: #ffb3b3;
+        font-weight: 500;
+        font-size: 0.92rem;
+    }
+
+    /* === Score display === */
+    .score-container {
+        text-align: center;
+        padding: 2rem;
+    }
+    .score-big {
+        font-size: 4.5rem;
+        font-weight: 800;
+        background: linear-gradient(135deg, #667eea, #764ba2, #f093fb);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        line-height: 1.1;
+    }
+    .score-label {
+        font-size: 1rem;
+        color: #a0a0cc;
+        margin-top: 0.5rem;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+    }
+
+    /* === Level badges === */
+    .level-badge {
+        display: inline-block;
+        padding: 0.4rem 1.2rem;
+        border-radius: 50px;
+        font-weight: 600;
+        font-size: 0.9rem;
+        letter-spacing: 0.03em;
+        margin: 0.5rem 0;
+    }
+    .level-fresher {
+        background: linear-gradient(135deg, #f093fb33, #f5576c33);
+        border: 1px solid #f093fb66;
+        color: #f5a0d0;
+    }
+    .level-intermediate {
+        background: linear-gradient(135deg, #4facfe33, #00f2fe33);
+        border: 1px solid #4facfe66;
+        color: #8ed8ff;
+    }
+    .level-experienced {
+        background: linear-gradient(135deg, #43e97b33, #38f9d733);
+        border: 1px solid #43e97b66;
+        color: #8effc5;
+    }
+
+    /* === Buttons === */
+    .stButton > button {
+        background: linear-gradient(135deg, #667eea, #764ba2) !important;
+        color: white !important;
+        border: none !important;
+        border-radius: 10px !important;
+        padding: 0.6rem 2rem !important;
+        font-weight: 600 !important;
+        font-family: 'Inter', sans-serif !important;
+        transition: all 0.3s ease !important;
+    }
+    .stButton > button:hover {
+        transform: translateY(-2px) !important;
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4) !important;
+    }
+
+    /* === Text inputs === */
+    .stTextInput input, .stTextArea textarea {
+        background: rgba(255, 255, 255, 0.05) !important;
+        border: 1px solid rgba(255, 255, 255, 0.1) !important;
+        border-radius: 10px !important;
+        color: #e0e0ff !important;
+        font-family: 'Inter', sans-serif !important;
+    }
+    .stTextInput input:focus, .stTextArea textarea:focus {
+        border-color: #667eea !important;
+        box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2) !important;
+    }
+
+    /* === File uploader === */
+    .stFileUploader {
+        background: rgba(255, 255, 255, 0.03) !important;
+        border: 2px dashed rgba(102, 126, 234, 0.3) !important;
+        border-radius: 16px !important;
+        padding: 1rem !important;
+    }
+
+    /* === Progress bar === */
+    .stProgress > div > div > div > div {
+        background: linear-gradient(90deg, #667eea, #764ba2, #f093fb) !important;
+        border-radius: 10px !important;
+    }
+
+    /* === Dataframes === */
+    .stDataFrame { border-radius: 12px; overflow: hidden; }
+
+    /* === Alerts (success, warning, error, info) === */
+    .stAlert { border-radius: 10px !important; }
+
+    /* === Selectbox === */
+    .stSelectbox div[data-baseweb="select"] > div {
+        background: rgba(255, 255, 255, 0.05) !important;
+        border-color: rgba(255, 255, 255, 0.1) !important;
+        border-radius: 10px !important;
+    }
+
+    /* === Slider === */
+    .stSlider > div > div > div { color: #667eea !important; }
+
+    /* === Section divider === */
+    .section-divider {
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(102, 126, 234, 0.3), transparent);
+        margin: 2rem 0;
+    }
+
+    /* === Animated gradient text === */
+    .gradient-text {
+        background: linear-gradient(135deg, #667eea, #764ba2, #f093fb, #667eea);
+        background-size: 300% 300%;
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: gradient-shift 4s ease infinite;
+    }
+    @keyframes gradient-shift {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+    }
+
+    /* === Form styling === */
+    .stForm {
+        background: rgba(255, 255, 255, 0.03) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 16px !important;
+        padding: 1.5rem !important;
+    }
+
+    /* === Hide default streamlit elements === */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header {visibility: hidden;}
+</style>
+""", unsafe_allow_html=True)
 
 
 ###### Main function run() ######
@@ -132,26 +356,18 @@ def run():
     
     # (Logo, Heading, Sidebar etc)
     img = Image.open('./Logo/RESUM.png')
-    st.image(img)
-    st.sidebar.markdown("# Choose Something...")
+    st.image(img, use_container_width=True)
+    if connection is None:
+        st.error(_db_error_msg)
+        st.stop()
+    st.sidebar.markdown("# 🧠 Navigation")
     activities = ["User", "Feedback", "About", "Admin"]
-    choice = st.sidebar.selectbox("Choose among the given options:", activities)
-    link = '<b>Built with 🤍 by <a href="https://dnoobnerd.netlify.app/" style="text-decoration: none; color: #021659;">Deepak Padhi</a></b>' 
-    st.sidebar.markdown(link, unsafe_allow_html=True)
-    st.sidebar.markdown('''
-        <!-- site visitors -->
-
-        <div id="sfct2xghr8ak6lfqt3kgru233378jya38dy" hidden></div>
-
-        <noscript>
-            <a href="https://www.freecounterstat.com" title="hit counter">
-                <img src="https://counter9.stat.ovh/private/freecounterstat.php?c=t2xghr8ak6lfqt3kgru233378jya38dy" border="0" title="hit counter" alt="hit counter"> -->
-            </a>
-        </noscript>
-    
-        <p>Visitors <img src="https://counter9.stat.ovh/private/freecounterstat.php?c=t2xghr8ak6lfqt3kgru233378jya38dy" title="Free Counter" Alt="web counter" width="60px"  border="0" /></p>
-    
-    ''', unsafe_allow_html=True)
+    choice = st.sidebar.selectbox("Choose a section:", activities)
+    st.sidebar.markdown("---")
+    st.sidebar.markdown(
+        '<p style="color: #8080aa; font-size: 0.85rem;">Built with 🤍 by <strong style="color: #c0c0ff;">Uddipan Das</strong></p>',
+        unsafe_allow_html=True
+    )
 
     ###### Creating Database and Table ######
 
@@ -213,35 +429,47 @@ def run():
     if choice == 'User':
         
         # Collecting Miscellaneous Information
-        act_name = st.text_input('Name*')
-        act_mail = st.text_input('Mail*')
-        act_mob  = st.text_input('Mobile Number*')
+        st.markdown('<div class="glass-card">', unsafe_allow_html=True)
+        st.markdown('<h3 class="gradient-text">📋 Your Details</h3>', unsafe_allow_html=True)
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            act_name = st.text_input('Name *')
+        with col2:
+            act_mail = st.text_input('Email *')
+        with col3:
+            act_mob  = st.text_input('Mobile *')
+        st.markdown('</div>', unsafe_allow_html=True)
         sec_token = secrets.token_urlsafe(12)
         host_name = socket.gethostname()
         ip_add = socket.gethostbyname(host_name)
         dev_user = os.getlogin()
         os_name_ver = platform.system() + " " + platform.release()
-        g = geocoder.ip('me')
-        latlong = g.latlng
-        geolocator = Nominatim(user_agent="http")
-        location = geolocator.reverse(latlong, language='en')
-        address = location.raw['address']
-        cityy = address.get('city', '')
-        statee = address.get('state', '')
-        countryy = address.get('country', '')  
-        city = cityy
-        state = statee
-        country = countryy
+        try:
+            g = geocoder.ip('me')
+            latlong = g.latlng
+            if latlong:
+                geolocator = Nominatim(user_agent="http")
+                location = geolocator.reverse(latlong, language='en')
+                address = location.raw['address']
+                city = address.get('city', '')
+                state = address.get('state', '')
+                country = address.get('country', '')
+            else:
+                latlong, city, state, country = '', '', '', ''
+        except Exception:
+            latlong, city, state, country = '', '', '', ''
 
 
         # Upload Resume
-        st.markdown('''<h5 style='text-align: left; color: #021659;'> Upload Your Resume, And Get Smart Recommendations</h5>''',unsafe_allow_html=True)
+        st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+        st.markdown('<h3 class="gradient-text">📄 Upload Your Resume</h3>', unsafe_allow_html=True)
+        st.markdown('<p style="color: #a0a0cc;">Drop your PDF below and get AI-powered insights instantly</p>', unsafe_allow_html=True)
         
         ## file upload in pdf format
         pdf_file = st.file_uploader("Choose your Resume", type=["pdf"])
         if pdf_file is not None:
-            with st.spinner('Hang On While We Cook Magic For You...'):
-                time.sleep(4)
+            with st.spinner('✨ Analyzing your resume...'):
+                time.sleep(2)
         
             ### saving the uploaded resume to folder
             save_image_path = './Uploaded_Resumes/'+pdf_file.name
@@ -258,56 +486,39 @@ def run():
                 resume_text = pdf_reader(save_image_path)
 
                 ## Showing Analyzed data from (resume_data)
-                st.header("**Resume Analysis 🤘**")
-                st.success("Hello "+ resume_data['name'])
-                st.subheader("**Your Basic info 👀**")
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h2 class="gradient-text">📊 Resume Analysis</h2>', unsafe_allow_html=True)
+                st.markdown('<div class="glass-card">', unsafe_allow_html=True)
+                st.markdown('<h4 style="color: #e0e0ff;">👤 Basic Information</h4>', unsafe_allow_html=True)
                 try:
-                    st.text('Name: '+resume_data['name'])
-                    st.text('Email: ' + resume_data['email'])
-                    st.text('Contact: ' + resume_data['mobile_number'])
-                    st.text('Degree: '+str(resume_data['degree']))                    
-                    st.text('Resume pages: '+str(resume_data['no_of_pages']))
+                    info_col1, info_col2 = st.columns(2)
+                    with info_col1:
+                        st.markdown(f'**Name:** {resume_data["name"]}')
+                        st.markdown(f'**Email:** {resume_data["email"]}')
+                        st.markdown(f'**Contact:** {resume_data["mobile_number"]}')
+                    with info_col2:
+                        st.markdown(f'**Degree:** {resume_data["degree"]}')
+                        st.markdown(f'**Pages:** {resume_data["no_of_pages"]}')
+                except (KeyError, TypeError) as e:
+                    st.warning(f"Could not display some basic info: {e}")
+                st.markdown('</div>', unsafe_allow_html=True)
 
-                except:
-                    pass
                 ## Predicting Candidate Experience Level 
-
                 ### Trying with different possibilities
                 cand_level = ''
-                if resume_data['no_of_pages'] < 1:                
-                    cand_level = "NA"
-                    st.markdown( '''<h4 style='text-align: left; color: #d73b5c;'>You are at Fresher level!</h4>''',unsafe_allow_html=True)
-                
-                #### if internship then intermediate level
-                elif 'INTERNSHIP' in resume_text:
+                resume_text_upper = resume_text.upper()
+                if resume_data['no_of_pages'] == 1:
+                    cand_level = "Fresher"
+                elif 'INTERNSHIP' in resume_text_upper:
                     cand_level = "Intermediate"
-                    st.markdown('''<h4 style='text-align: left; color: #1ed760;'>You are at intermediate level!</h4>''',unsafe_allow_html=True)
-                elif 'INTERNSHIPS' in resume_text:
-                    cand_level = "Intermediate"
-                    st.markdown('''<h4 style='text-align: left; color: #1ed760;'>You are at intermediate level!</h4>''',unsafe_allow_html=True)
-                elif 'Internship' in resume_text:
-                    cand_level = "Intermediate"
-                    st.markdown('''<h4 style='text-align: left; color: #1ed760;'>You are at intermediate level!</h4>''',unsafe_allow_html=True)
-                elif 'Internships' in resume_text:
-                    cand_level = "Intermediate"
-                    st.markdown('''<h4 style='text-align: left; color: #1ed760;'>You are at intermediate level!</h4>''',unsafe_allow_html=True)
-                
-                #### if Work Experience/Experience then Experience level
-                elif 'EXPERIENCE' in resume_text:
+                elif 'EXPERIENCE' in resume_text_upper or 'WORK EXPERIENCE' in resume_text_upper:
                     cand_level = "Experienced"
-                    st.markdown('''<h4 style='text-align: left; color: #fba171;'>You are at experience level!''',unsafe_allow_html=True)
-                elif 'WORK EXPERIENCE' in resume_text:
-                    cand_level = "Experienced"
-                    st.markdown('''<h4 style='text-align: left; color: #fba171;'>You are at experience level!''',unsafe_allow_html=True)
-                elif 'Experience' in resume_text:
-                    cand_level = "Experienced"
-                    st.markdown('''<h4 style='text-align: left; color: #fba171;'>You are at experience level!''',unsafe_allow_html=True)
-                elif 'Work Experience' in resume_text:
-                    cand_level = "Experienced"
-                    st.markdown('''<h4 style='text-align: left; color: #fba171;'>You are at experience level!''',unsafe_allow_html=True)
                 else:
                     cand_level = "Fresher"
-                    st.markdown('''<h4 style='text-align: left; color: #fba171;'>You are at Fresher level!!''',unsafe_allow_html=True)
+
+                level_class = {'Fresher': 'level-fresher', 'Intermediate': 'level-intermediate', 'Experienced': 'level-experienced'}
+                level_emoji = {'Fresher': '🌱', 'Intermediate': '🚀', 'Experienced': '⭐'}
+                st.markdown(f'<span class="level-badge {level_class[cand_level]}">{level_emoji[cand_level]} {cand_level} Level</span>', unsafe_allow_html=True)
 
 
                 ## Skills Analyzing and Recommendation
@@ -318,8 +529,8 @@ def run():
                 text='See our skills recommendation below',value=resume_data['skills'],key = '1  ')
 
                 ### Keywords for Recommendations
-                ds_keyword = ['tensorflow','keras','pytorch','machine learning','deep Learning','flask','streamlit']
-                web_keyword = ['react', 'django', 'node jS', 'react js', 'php', 'laravel', 'magento', 'wordpress','javascript', 'angular js', 'C#', 'Asp.net', 'flask']
+                ds_keyword = ['tensorflow','keras','pytorch','machine learning','deep learning','flask','streamlit']
+                web_keyword = ['react', 'django', 'node js', 'react js', 'php', 'laravel', 'magento', 'wordpress','javascript', 'angular js', 'c#', 'asp.net', 'flask']
                 android_keyword = ['android','android development','flutter','kotlin','xml','kivy']
                 ios_keyword = ['ios','ios development','swift','cocoa','cocoa touch','xcode']
                 uiux_keyword = ['ux','adobe xd','figma','zeplin','balsamiq','ui','prototyping','wireframes','storyframes','adobe photoshop','photoshop','editing','adobe illustrator','illustrator','adobe after effects','after effects','adobe premier pro','premier pro','adobe indesign','indesign','wireframe','solid','grasp','user research','user experience']
@@ -330,7 +541,7 @@ def run():
                 rec_course = ''
 
                 ### condition starts to check skills from keywords and predict field
-                for i in resume_data['skills']:
+                for i in (resume_data['skills'] or []):
                 
                     #### Data science recommendation
                     if i.lower() in ds_keyword:
@@ -404,7 +615,7 @@ def run():
                         st.warning("** Currently our tool only predicts and recommends for Data Science, Web, Android, IOS and UI/UX Development**")
                         recommended_skills = ['No Recommendations']
                         recommended_keywords = st_tags(label='### Recommended skills for you.',
-                        text='Currently No Recommendations',value=recommended_skills,key = '6')
+                        text='Currently No Recommendations',value=recommended_skills,key = '7')
                         st.markdown('''<h5 style='text-align: left; color: #092851;'>Maybe Available in Future Updates</h5>''',unsafe_allow_html=True)
                         # course recommendation
                         rec_course = "Sorry! Not Available for this Field"
@@ -412,128 +623,78 @@ def run():
 
 
                 ## Resume Scorer & Resume Writing Tips
-                st.subheader("**Resume Tips & Ideas 🥂**")
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h2 class="gradient-text">💡 Resume Tips & Score</h2>', unsafe_allow_html=True)
+                st.markdown('<div class="glass-card">', unsafe_allow_html=True)
                 resume_score = 0
                 
                 ### Predicting Whether these key points are added to the resume
-                if 'Objective' or 'Summary' in resume_text:
+                if 'Objective' in resume_text or 'Summary' in resume_text:
                     resume_score = resume_score+6
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Objective/Summary</h4>''',unsafe_allow_html=True)                
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added Objective/Summary</div>',unsafe_allow_html=True)                
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add your career objective, it will give your career intension to the Recruiters.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add your career objective — it shows recruiters your career intention.</div>',unsafe_allow_html=True)
 
-                if 'Education' or 'School' or 'College'  in resume_text:
+                if 'Education' in resume_text or 'School' in resume_text or 'College' in resume_text:
                     resume_score = resume_score + 12
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Education Details</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added Education Details</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Education. It will give Your Qualification level to the recruiter</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Education — it shows your qualification level to recruiters.</div>',unsafe_allow_html=True)
 
-                if 'EXPERIENCE' in resume_text:
+                if 'EXPERIENCE' in resume_text or 'Experience' in resume_text:
                     resume_score = resume_score + 16
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Experience</h4>''',unsafe_allow_html=True)
-                elif 'Experience' in resume_text:
-                    resume_score = resume_score + 16
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Experience</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added Experience</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Experience. It will help you to stand out from crowd</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Experience — it helps you stand out from the crowd.</div>',unsafe_allow_html=True)
 
-                if 'INTERNSHIPS'  in resume_text:
+                if any(kw in resume_text for kw in ['INTERNSHIPS', 'INTERNSHIP', 'Internships', 'Internship']):
                     resume_score = resume_score + 6
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Internships</h4>''',unsafe_allow_html=True)
-                elif 'INTERNSHIP'  in resume_text:
-                    resume_score = resume_score + 6
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Internships</h4>''',unsafe_allow_html=True)
-                elif 'Internships'  in resume_text:
-                    resume_score = resume_score + 6
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Internships</h4>''',unsafe_allow_html=True)
-                elif 'Internship'  in resume_text:
-                    resume_score = resume_score + 6
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Internships</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added Internships</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Internships. It will help you to stand out from crowd</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Internships — it helps you stand out from the crowd.</div>',unsafe_allow_html=True)
 
-                if 'SKILLS'  in resume_text:
+                if any(kw in resume_text for kw in ['SKILLS', 'SKILL', 'Skills', 'Skill']):
                     resume_score = resume_score + 7
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Skills</h4>''',unsafe_allow_html=True)
-                elif 'SKILL'  in resume_text:
-                    resume_score = resume_score + 7
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Skills</h4>''',unsafe_allow_html=True)
-                elif 'Skills'  in resume_text:
-                    resume_score = resume_score + 7
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Skills</h4>''',unsafe_allow_html=True)
-                elif 'Skill'  in resume_text:
-                    resume_score = resume_score + 7
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added Skills</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added Skills</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Skills. It will help you a lot</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Skills — it will help you a lot.</div>',unsafe_allow_html=True)
 
-                if 'HOBBIES' in resume_text:
+                if 'HOBBIES' in resume_text or 'Hobbies' in resume_text:
                     resume_score = resume_score + 4
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Hobbies</h4>''',unsafe_allow_html=True)
-                elif 'Hobbies' in resume_text:
-                    resume_score = resume_score + 4
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Hobbies</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added your Hobbies</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Hobbies. It will show your personality to the Recruiters and give the assurance that you are fit for this role or not.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Hobbies — it shows your personality to recruiters.</div>',unsafe_allow_html=True)
 
-                if 'INTERESTS'in resume_text:
+                if 'INTERESTS' in resume_text or 'Interests' in resume_text:
                     resume_score = resume_score + 5
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Interest</h4>''',unsafe_allow_html=True)
-                elif 'Interests'in resume_text:
-                    resume_score = resume_score + 5
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Interest</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added your Interests</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Interest. It will show your interest other that job.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Interests — it shows what drives you beyond work.</div>',unsafe_allow_html=True)
 
-                if 'ACHIEVEMENTS' in resume_text:
+                if 'ACHIEVEMENTS' in resume_text or 'Achievements' in resume_text:
                     resume_score = resume_score + 13
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Achievements </h4>''',unsafe_allow_html=True)
-                elif 'Achievements' in resume_text:
-                    resume_score = resume_score + 13
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Achievements </h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added your Achievements</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Achievements. It will show that you are capable for the required position.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Achievements — it shows you are capable for the position.</div>',unsafe_allow_html=True)
 
-                if 'CERTIFICATIONS' in resume_text:
+                if any(kw in resume_text for kw in ['CERTIFICATIONS', 'Certifications', 'Certification']):
                     resume_score = resume_score + 12
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Certifications </h4>''',unsafe_allow_html=True)
-                elif 'Certifications' in resume_text:
-                    resume_score = resume_score + 12
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Certifications </h4>''',unsafe_allow_html=True)
-                elif 'Certification' in resume_text:
-                    resume_score = resume_score + 12
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Certifications </h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added your Certifications</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Certifications. It will show that you have done some specialization for the required position.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Certifications — it shows your specialization.</div>',unsafe_allow_html=True)
 
-                if 'PROJECTS' in resume_text:
+                if any(kw in resume_text for kw in ['PROJECTS', 'PROJECT', 'Projects', 'Project']):
                     resume_score = resume_score + 19
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Projects</h4>''',unsafe_allow_html=True)
-                elif 'PROJECT' in resume_text:
-                    resume_score = resume_score + 19
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Projects</h4>''',unsafe_allow_html=True)
-                elif 'Projects' in resume_text:
-                    resume_score = resume_score + 19
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Projects</h4>''',unsafe_allow_html=True)
-                elif 'Project' in resume_text:
-                    resume_score = resume_score + 19
-                    st.markdown('''<h5 style='text-align: left; color: #1ed760;'>[+] Awesome! You have added your Projects</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-positive">✅ Awesome! You have added your Projects</div>',unsafe_allow_html=True)
                 else:
-                    st.markdown('''<h5 style='text-align: left; color: #000000;'>[-] Please add Projects. It will show that you have done work related the required position or not.</h4>''',unsafe_allow_html=True)
+                    st.markdown('<div class="tip-negative">⚠️ Please add Projects — it shows relevant work experience.</div>',unsafe_allow_html=True)
+                st.markdown('</div>', unsafe_allow_html=True)
 
-                st.subheader("**Resume Score 📝**")
-                
-                st.markdown(
-                    """
-                    <style>
-                        .stProgress > div > div > div > div {
-                            background-color: #d73b5c;
-                        }
-                    </style>""",
-                    unsafe_allow_html=True,
-                )
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h3 class="gradient-text">📝 Resume Score</h3>', unsafe_allow_html=True)
 
                 ### Score Bar
+                resume_score = min(resume_score, 100)
                 my_bar = st.progress(0)
                 score = 0
                 for percent_complete in range(resume_score):
@@ -541,9 +702,16 @@ def run():
                     time.sleep(0.1)
                     my_bar.progress(percent_complete + 1)
 
-                ### Score
-                st.success('** Your Resume Writing Score: ' + str(score)+'**')
-                st.warning("** Note: This score is calculated based on the content that you have in your Resume. **")
+                ### Score Display
+                st.markdown(f'''
+                <div class="glass-card">
+                    <div class="score-container">
+                        <div class="score-big">{score}/100</div>
+                        <div class="score-label">Resume Writing Score</div>
+                    </div>
+                </div>
+                ''', unsafe_allow_html=True)
+                st.markdown('<div class="tip-negative" style="border-left-color: #4facfe; background: linear-gradient(135deg, rgba(79, 172, 254, 0.08), rgba(79, 172, 254, 0.02)); color: #8ed8ff;">ℹ️ This score is calculated based on the content sections present in your resume.</div>', unsafe_allow_html=True)
 
                 # print(str(sec_token), str(ip_add), (host_name), (dev_user), (os_name_ver), (latlong), (city), (state), (country), (act_name), (act_mail), (act_mob), resume_data['name'], resume_data['email'], str(resume_score), timestamp, str(resume_data['no_of_pages']), reco_field, cand_level, str(resume_data['skills']), str(recommended_skills), str(rec_course), pdf_name)
 
@@ -557,16 +725,6 @@ def run():
 
                 ## Calling insert_data to add all the data into user_data                
                 insert_data(str(sec_token), str(ip_add), (host_name), (dev_user), (os_name_ver), (latlong), (city), (state), (country), (act_name), (act_mail), (act_mob), resume_data['name'], resume_data['email'], str(resume_score), timestamp, str(resume_data['no_of_pages']), reco_field, cand_level, str(resume_data['skills']), str(recommended_skills), str(rec_course), pdf_name)
-
-                ## Recommending Resume Writing Video
-                st.header("**Bonus Video for Resume Writing Tips💡**")
-                resume_vid = random.choice(resume_videos)
-                st.video(resume_vid)
-
-                ## Recommending Interview Preparation Video
-                st.header("**Bonus Video for Interview Tips💡**")
-                interview_vid = random.choice(interview_videos)
-                st.video(interview_vid)
 
                 ## On Successful Result 
                 st.balloons()
@@ -584,93 +742,138 @@ def run():
         cur_time = datetime.datetime.fromtimestamp(ts).strftime('%H:%M:%S')
         timestamp = str(cur_date+'_'+cur_time)
 
+        st.markdown('<h2 class="gradient-text">💬 Share Your Feedback</h2>', unsafe_allow_html=True)
+        st.markdown('<p style="color: #a0a0cc;">Help us improve! Your feedback means a lot.</p>', unsafe_allow_html=True)
+        
         # Feedback Form
+        st.markdown('<div class="glass-card">', unsafe_allow_html=True)
         with st.form("my_form"):
-            st.write("Feedback form")            
-            feed_name = st.text_input('Name')
-            feed_email = st.text_input('Email')
-            feed_score = st.slider('Rate Us From 1 - 5', 1, 5)
-            comments = st.text_input('Comments')
+            col1, col2 = st.columns(2)
+            with col1:
+                feed_name = st.text_input('Your Name')
+            with col2:
+                feed_email = st.text_input('Your Email')
+            feed_score = st.slider('⭐ Rate Us From 1 - 5', 1, 5, 3)
+            comments = st.text_input('💭 Comments or Suggestions')
             Timestamp = timestamp        
-            submitted = st.form_submit_button("Submit")
+            submitted = st.form_submit_button("🚀 Submit Feedback")
             if submitted:
                 ## Calling insertf_data to add dat into user feedback
                 insertf_data(feed_name,feed_email,feed_score,comments,Timestamp)    
                 ## Success Message 
-                st.success("Thanks! Your Feedback was recorded.") 
+                st.success("🎉 Thanks! Your feedback was recorded.") 
                 ## On Successful Submit
                 st.balloons()    
-
+        st.markdown('</div>', unsafe_allow_html=True)
 
         # query to fetch data from user feedback table
         query = 'select * from user_feedback'        
         plotfeed_data = pd.read_sql(query, connection)                        
 
-
         # fetching feed_score from the query and getting the unique values and total value count 
         labels = plotfeed_data.feed_score.unique()
         values = plotfeed_data.feed_score.value_counts()
 
-
         # plotting pie chart for user ratings
-        st.subheader("**Past User Rating's**")
-        fig = px.pie(values=values, names=labels, title="Chart of User Rating Score From 1 - 5", color_discrete_sequence=px.colors.sequential.Aggrnyl)
-        st.plotly_chart(fig)
-
+        st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+        st.markdown('<h3 class="gradient-text">📊 Past User Ratings</h3>', unsafe_allow_html=True)
+        fig = px.pie(values=values, names=labels, title="User Rating Distribution", 
+                     color_discrete_sequence=['#667eea', '#764ba2', '#f093fb', '#43e97b', '#38f9d7'],
+                     hole=0.4)
+        fig.update_layout(template='plotly_dark', paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+                         font=dict(family='Inter', color='#c0c0ff'))
+        st.plotly_chart(fig, use_container_width=True)
 
         #  Fetching Comment History
         cursor.execute('select feed_name, comments from user_feedback')
         plfeed_cmt_data = cursor.fetchall()
 
-        st.subheader("**User Comment's**")
+        st.markdown('<h3 class="gradient-text">💭 User Comments</h3>', unsafe_allow_html=True)
         dff = pd.DataFrame(plfeed_cmt_data, columns=['User', 'Comment'])
-        st.dataframe(dff, width=1000)
+        st.dataframe(dff, use_container_width=True)
 
     
     ###### CODE FOR ABOUT PAGE ######
     elif choice == 'About':   
 
-        st.subheader("**About The Tool - AI RESUME ANALYZER**")
-
+        st.markdown('<h1 class="gradient-text">🧠 About AI Resume Analyzer</h1>', unsafe_allow_html=True)
+        
         st.markdown('''
-
-        <p align='justify'>
-            A tool which parses information from a resume using natural language processing and finds the keywords, cluster them onto sectors based on their keywords. And lastly show recommendations, predictions, analytics to the applicant based on keyword matching.
-        </p>
-
-        <p align="justify">
-            <b>How to use it: -</b> <br/><br/>
-            <b>User -</b> <br/>
-            In the Side Bar choose yourself as user and fill the required fields and upload your resume in pdf format.<br/>
-            Just sit back and relax our tool will do the magic on it's own.<br/><br/>
-            <b>Feedback -</b> <br/>
-            A place where user can suggest some feedback about the tool.<br/><br/>
-            <b>Admin -</b> <br/>
-            For login use <b>admin</b> as username and <b>admin@resume-analyzer</b> as password.<br/>
-            It will load all the required stuffs and perform analysis.
-        </p><br/><br/>
-
-        <p align="justify">
-            Built with 🤍 by 
-            <a href="https://dnoobnerd.netlify.app/" style="text-decoration: none; color: grey;">Deepak Padhi</a> through 
-            <a href="https://www.linkedin.com/in/mrbriit/" style="text-decoration: none; color: grey;">Dr Bright --(Data Scientist)</a>
-        </p>
-
-        ''',unsafe_allow_html=True)  
+        <div class="glass-card">
+            <p style="color: #c0c0e0; font-size: 1.05rem; line-height: 1.7;">
+                A powerful AI-driven tool that parses your resume using <b style="color: #f093fb;">Natural Language Processing</b>, 
+                identifies key skills, clusters them into career sectors, and delivers personalized 
+                <b style="color: #667eea;">recommendations</b>, <b style="color: #43e97b;">predictions</b>, and 
+                <b style="color: #4facfe;">analytics</b> to help you land your dream job.
+            </p>
+        </div>
+        ''', unsafe_allow_html=True)
+        
+        st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+        st.markdown('<h3 class="gradient-text">🚀 How It Works</h3>', unsafe_allow_html=True)
+        
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.markdown('''
+            <div class="glass-card" style="text-align: center;">
+                <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">📄</div>
+                <h4 style="color: #667eea !important;">Upload</h4>
+                <p style="color: #a0a0cc; font-size: 0.9rem;">Upload your resume in PDF format and fill in your basic details.</p>
+            </div>
+            ''', unsafe_allow_html=True)
+        with col2:
+            st.markdown('''
+            <div class="glass-card" style="text-align: center;">
+                <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🔍</div>
+                <h4 style="color: #764ba2 !important;">Analyze</h4>
+                <p style="color: #a0a0cc; font-size: 0.9rem;">Our AI scans your resume, extracts skills, and identifies your career field.</p>
+            </div>
+            ''', unsafe_allow_html=True)
+        with col3:
+            st.markdown('''
+            <div class="glass-card" style="text-align: center;">
+                <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">💡</div>
+                <h4 style="color: #f093fb !important;">Improve</h4>
+                <p style="color: #a0a0cc; font-size: 0.9rem;">Get skill recommendations, course suggestions, and a resume score with tips.</p>
+            </div>
+            ''', unsafe_allow_html=True)
+        
+        st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+        st.markdown('''
+        <div style="text-align: center; padding: 2rem 0;">
+            <p style="color: #8080aa; font-size: 0.95rem;">
+                Built with 🤍 by <strong style="color: #c0c0ff;">Uddipan Das</strong>
+            </p>
+        </div>
+        ''', unsafe_allow_html=True)
 
 
     ###### CODE FOR ADMIN SIDE (ADMIN) ######
     else:
-        st.success('Welcome to Admin Side')
+        st.markdown('<h2 class="gradient-text">🔐 Admin Dashboard</h2>', unsafe_allow_html=True)
 
         #  Admin Login
-        ad_user = st.text_input("Username")
-        ad_password = st.text_input("Password", type='password')
+        st.markdown('<div class="glass-card">', unsafe_allow_html=True)
+        col1, col2 = st.columns(2)
+        with col1:
+            ad_user = st.text_input("Username")
+        with col2:
+            ad_password = st.text_input("Password", type='password')
+        st.markdown('</div>', unsafe_allow_html=True)
 
-        if st.button('Login'):
+        if st.button('🔓 Login'):
             
-            ## Credentials 
+            ## Credentials (WARNING: hardcoded — move to environment variables for production)
             if ad_user == 'admin' and ad_password == 'admin@resume-analyzer':
+
+                # Helper for consistent chart styling
+                dark_layout = dict(
+                    template='plotly_dark',
+                    paper_bgcolor='rgba(0,0,0,0)',
+                    plot_bgcolor='rgba(0,0,0,0)',
+                    font=dict(family='Inter', color='#c0c0ff')
+                )
+                chart_colors = ['#667eea', '#764ba2', '#f093fb', '#43e97b', '#38f9d7', '#4facfe', '#ff6b6b', '#ffd93d']
                 
                 ### Fetch miscellaneous data from user_data(table) and convert it into dataframe
                 cursor.execute('''SELECT ID, ip_add, resume_score, convert(Predicted_Field using utf8), convert(User_level using utf8), city, state, country from user_data''')
@@ -679,113 +882,140 @@ def run():
                 
                 ### Total Users Count with a Welcome Message
                 values = plot_data.Idt.count()
-                st.success("Welcome Deepak ! Total %d " % values + " User's Have Used Our Tool : )")                
+                st.markdown(f'''
+                <div class="glass-card" style="text-align: center;">
+                    <h3 style="color: #e0e0ff !important;">Welcome back, Uddipan! 👋</h3>
+                    <div class="score-big" style="font-size: 3rem;">{values}</div>
+                    <div class="score-label">Total Users Analyzed</div>
+                </div>
+                ''', unsafe_allow_html=True)
                 
                 ### Fetch user data from user_data(table) and convert it into dataframe
                 cursor.execute('''SELECT ID, sec_token, ip_add, act_name, act_mail, act_mob, convert(Predicted_Field using utf8), Timestamp, Name, Email_ID, resume_score, Page_no, pdf_name, convert(User_level using utf8), convert(Actual_skills using utf8), convert(Recommended_skills using utf8), convert(Recommended_courses using utf8), city, state, country, latlong, os_name_ver, host_name, dev_user from user_data''')
                 data = cursor.fetchall()                
 
-                st.header("**User's Data**")
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h3 class="gradient-text">📋 User Data</h3>', unsafe_allow_html=True)
                 df = pd.DataFrame(data, columns=['ID', 'Token', 'IP Address', 'Name', 'Mail', 'Mobile Number', 'Predicted Field', 'Timestamp',
                                                  'Predicted Name', 'Predicted Mail', 'Resume Score', 'Total Page',  'File Name',   
                                                  'User Level', 'Actual Skills', 'Recommended Skills', 'Recommended Course',
                                                  'City', 'State', 'Country', 'Lat Long', 'Server OS', 'Server Name', 'Server User',])
                 
                 ### Viewing the dataframe
-                st.dataframe(df)
+                st.dataframe(df, use_container_width=True)
                 
                 ### Downloading Report of user_data in csv file
-                st.markdown(get_csv_download_link(df,'User_Data.csv','Download Report'), unsafe_allow_html=True)
+                st.markdown(get_csv_download_link(df,'User_Data.csv','📥 Download Report'), unsafe_allow_html=True)
 
                 ### Fetch feedback data from user_feedback(table) and convert it into dataframe
                 cursor.execute('''SELECT * from user_feedback''')
                 data = cursor.fetchall()
 
-                st.header("**User's Feedback Data**")
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h3 class="gradient-text">💬 User Feedback Data</h3>', unsafe_allow_html=True)
                 df = pd.DataFrame(data, columns=['ID', 'Name', 'Email', 'Feedback Score', 'Comments', 'Timestamp'])
-                st.dataframe(df)
+                st.dataframe(df, use_container_width=True)
 
                 ### query to fetch data from user_feedback(table)
                 query = 'select * from user_feedback'
                 plotfeed_data = pd.read_sql(query, connection)                        
 
                 ### Analyzing All the Data's in pie charts
+                st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+                st.markdown('<h3 class="gradient-text">📊 Analytics Dashboard</h3>', unsafe_allow_html=True)
 
                 # fetching feed_score from the query and getting the unique values and total value count 
                 labels = plotfeed_data.feed_score.unique()
                 values = plotfeed_data.feed_score.value_counts()
                 
-                # Pie chart for user ratings
-                st.subheader("**User Rating's**")
-                fig = px.pie(values=values, names=labels, title="Chart of User Rating Score From 1 - 5 🤗", color_discrete_sequence=px.colors.sequential.Aggrnyl)
-                st.plotly_chart(fig)
+                # Charts in 2-column layout
+                chart_col1, chart_col2 = st.columns(2)
+                
+                with chart_col1:
+                    # Pie chart for user ratings
+                    fig = px.pie(values=values, names=labels, title="⭐ User Ratings", color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
 
                 # fetching Predicted_Field from the query and getting the unique values and total value count                 
                 labels = plot_data.Predicted_Field.unique()
                 values = plot_data.Predicted_Field.value_counts()
 
-                # Pie chart for predicted field recommendations
-                st.subheader("**Pie-Chart for Predicted Field Recommendation**")
-                fig = px.pie(df, values=values, names=labels, title='Predicted Field according to the Skills 👽', color_discrete_sequence=px.colors.sequential.Aggrnyl_r)
-                st.plotly_chart(fig)
+                with chart_col2:
+                    # Pie chart for predicted field recommendations
+                    fig = px.pie(values=values, names=labels, title='🎯 Predicted Fields', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
+
+                chart_col3, chart_col4 = st.columns(2)
 
                 # fetching User_Level from the query and getting the unique values and total value count                 
                 labels = plot_data.User_Level.unique()
                 values = plot_data.User_Level.value_counts()
 
-                # Pie chart for User's👨‍💻 Experienced Level
-                st.subheader("**Pie-Chart for User's Experienced Level**")
-                fig = px.pie(df, values=values, names=labels, title="Pie-Chart 📈 for User's 👨‍💻 Experienced Level", color_discrete_sequence=px.colors.sequential.RdBu)
-                st.plotly_chart(fig)
+                with chart_col3:
+                    # Pie chart for User's Experienced Level
+                    fig = px.pie(values=values, names=labels, title="👨‍💻 Experience Levels", color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
 
                 # fetching resume_score from the query and getting the unique values and total value count                 
                 labels = plot_data.resume_score.unique()                
                 values = plot_data.resume_score.value_counts()
 
-                # Pie chart for Resume Score
-                st.subheader("**Pie-Chart for Resume Score**")
-                fig = px.pie(df, values=values, names=labels, title='From 1 to 100 💯', color_discrete_sequence=px.colors.sequential.Agsunset)
-                st.plotly_chart(fig)
+                with chart_col4:
+                    # Pie chart for Resume Score
+                    fig = px.pie(values=values, names=labels, title='📝 Resume Scores', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
+
+                chart_col5, chart_col6 = st.columns(2)
 
                 # fetching IP_add from the query and getting the unique values and total value count 
                 labels = plot_data.IP_add.unique()
                 values = plot_data.IP_add.value_counts()
 
-                # Pie chart for Users
-                st.subheader("**Pie-Chart for Users App Used Count**")
-                fig = px.pie(df, values=values, names=labels, title='Usage Based On IP Address 👥', color_discrete_sequence=px.colors.sequential.matter_r)
-                st.plotly_chart(fig)
+                with chart_col5:
+                    # Pie chart for Users
+                    fig = px.pie(values=values, names=labels, title='👥 Usage by IP', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
 
                 # fetching City from the query and getting the unique values and total value count 
                 labels = plot_data.City.unique()
                 values = plot_data.City.value_counts()
 
-                # Pie chart for City
-                st.subheader("**Pie-Chart for City**")
-                fig = px.pie(df, values=values, names=labels, title='Usage Based On City 🌆', color_discrete_sequence=px.colors.sequential.Jet)
-                st.plotly_chart(fig)
+                with chart_col6:
+                    # Pie chart for City
+                    fig = px.pie(values=values, names=labels, title='🌆 Usage by City', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
+
+                chart_col7, chart_col8 = st.columns(2)
 
                 # fetching State from the query and getting the unique values and total value count 
                 labels = plot_data.State.unique()
                 values = plot_data.State.value_counts()
 
-                # Pie chart for State
-                st.subheader("**Pie-Chart for State**")
-                fig = px.pie(df, values=values, names=labels, title='Usage Based on State 🚉', color_discrete_sequence=px.colors.sequential.PuBu_r)
-                st.plotly_chart(fig)
+                with chart_col7:
+                    # Pie chart for State
+                    fig = px.pie(values=values, names=labels, title='🚉 Usage by State', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
 
                 # fetching Country from the query and getting the unique values and total value count 
                 labels = plot_data.Country.unique()
                 values = plot_data.Country.value_counts()
 
-                # Pie chart for Country
-                st.subheader("**Pie-Chart for Country**")
-                fig = px.pie(df, values=values, names=labels, title='Usage Based on Country 🌏', color_discrete_sequence=px.colors.sequential.Purpor_r)
-                st.plotly_chart(fig)
+                with chart_col8:
+                    # Pie chart for Country
+                    fig = px.pie(values=values, names=labels, title='🌏 Usage by Country', color_discrete_sequence=chart_colors, hole=0.4)
+                    fig.update_layout(**dark_layout)
+                    st.plotly_chart(fig, use_container_width=True)
 
             ## For Wrong Credentials
             else:
-                st.error("Wrong ID & Password Provided")
+                st.error("❌ Wrong Username or Password")
 
 # Calling the main (run()) function to make the whole process run
 run()

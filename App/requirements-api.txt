@@ -1,0 +1,3 @@
+# Flask API Dependencies (in addition to existing requirements.txt)
+flask>=3.0
+flask-cors>=4.0
